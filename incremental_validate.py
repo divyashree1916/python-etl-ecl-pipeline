@@ -1,23 +1,19 @@
-import pandas as pd
+
+from validate import validate_loan_data
 
 
 def incremental_data_validate(df):
-    df = df.copy()
-    # invalid conditions
-    invalid_conditions = (
-        df['loan_id'].isna() |
-        (df['ead'] <= 0) |
-        ~(df['pd'].between(0, 1)) |
-        ~df['lgd'].between(0, 1) |
-        ~df['stage'].isin([1, 2, 3])
-    )
 
-    valid_df = df[~invalid_conditions].copy()
-    invalid_df = df[invalid_conditions].copy()
+    valid_df, invalid_df = validate_loan_data(df)
 
     print("Incremental data validation completed")
     print("Number of valid records:", len(valid_df))
     print("Number of invalid records:", len(invalid_df))
-    print("Valid records:", valid_df)
-    print("Invalid records:", invalid_df)
+
+    print("\nValid records:")
+    print(valid_df)
+
+    print("\nInvalid records:")
+    print(invalid_df)
+
     return valid_df, invalid_df

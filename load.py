@@ -6,45 +6,96 @@ from validate import validate_loan_data
 from transform import calculate_ecl
 
 
-def load_ecl_data(df):
+def load_ecl_data(df, connection):
+
+    if df.empty:
+        print("No valid records available for loading.")
+        return 0
+
+    required_columns = [
+        "loan_id",
+        "ead",
+        "pd",
+        "lgd",
+        "stage",
+        "ecl",
+        "reporting_date"
+    ]
+
+    missing_columns = [
+        column for column in required_columns
+        if column not in df.columns
+    ]
+
+    if missing_columns:
+        raise ValueError(
+            f"Missing required columns: {missing_columns}"
+        )
+
+    if df.duplicated(
+        subset=["loan_id", "reporting_date"]
+    ).any():
+        raise ValueError(
+            "Duplicate loan_id and reporting_date combinations found."
+        )
 
     insert_query = text("""
-        INSERT INTO ecl_reporting
-        (loan_id, ead, pd, lgd, stage, ecl, reporting_date)
+        INSERT INTO public.ecl_reporting
+        (
+            loan_id,
+            ead,
+            pd,
+            lgd,
+            stage,
+            ecl,
+            reporting_date
+        )
         VALUES
-        (:loan_id, :ead, :pd, :lgd, :stage, :ecl, :reporting_date)
-        ON CONFLICT (loan_id)
+        (
+            :loan_id,
+            :ead,
+            :pd,
+            :lgd,
+            :stage,
+            :ecl,
+            :reporting_date
+        )
+        ON CONFLICT (loan_id, reporting_date)
         DO UPDATE SET
             ead = EXCLUDED.ead,
             pd = EXCLUDED.pd,
             lgd = EXCLUDED.lgd,
             stage = EXCLUDED.stage,
             ecl = EXCLUDED.ecl,
-            reporting_date = EXCLUDED.reporting_date,
             loaded_at = CURRENT_TIMESTAMP
     """)
 
-    records = df[
-        ["loan_id", "ead", "pd", "lgd",
-         "stage", "ecl", "reporting_date"]
-    ].to_dict(orient="records")
+    records = df[required_columns].to_dict(
+        orient="records"
+    )
 
-    try:
-        with engine.begin() as connection:
-            connection.execute(insert_query, records)
+    connection.execute(insert_query, records)
 
-        print(f"Successfully loaded {len(records)} records.")
+    print(f"Successfully loaded {len(records)} records.")
 
-    except Exception as error:
-        print("Loading failed:", error)
-        raise
+    return len(records)
 
 
 if __name__ == "__main__":
 
     source_df = extract_loan_data("2026-10-31")
+
     valid_df, rejected_df = validate_loan_data(source_df)
+
+    print(f"Valid records: {len(valid_df)}")
+    print(f"Rejected records: {len(rejected_df)}")
+
     transformed_df = calculate_ecl(valid_df)
 
-    load_ecl_data(transformed_df)
+    try:
+        with engine.begin() as connection:
+            load_ecl_data(transformed_df, connection)
 
+    except Exception as error:
+        print("Loading failed:", error)
+        raise
